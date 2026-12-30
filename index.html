@@ -49,6 +49,8 @@ dialog .row button{flex:1}
 <span><span class="dot" style="background:#fb7185"></span>Jill</span>
 <span><span class="dot" style="background:#8b5cf6"></span>Both</span>
 <span><span class="dot" style="background:#e5e0d5"></span>Not yet</span>
+<span><span class="dot" style="background:#6b7280"></span>No-go (both)</span>
+<span><span class="dot" style="background:#c4b5a0"></span>No-go (one of us)</span>
 </div>
 <div class="counts" id="counts"></div>
 <div class="bar">
@@ -61,6 +63,8 @@ dialog .row button{flex:1}
 <section>
 <h2>Wish lists — top 10 by decade of life</h2>
 <div class="cols" id="wishlists"></div>
+<h2>No-go places</h2>
+<div class="cols" id="nogos"></div>
 </section>
 
 <dialog id="dlg">
@@ -73,6 +77,7 @@ dialog .row button{flex:1}
 <select id="fKind">
 <option value="visited">We've been there — mark visited</option>
 <option value="wishlist">Wish list — we want to go</option>
+<option value="nogo">No-go — no interest in going there</option>
 <option value="remove">Remove a mark / wish-list entry</option>
 </select>
 <div id="wishFields" style="display:none">
@@ -94,20 +99,20 @@ dialog .row button{flex:1}
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-const COLORS={barry:'#14b8a6',jill:'#fb7185',both:'#8b5cf6',none:'#e5e0d5'};
-let DATA={visited:{},wishlist:{Barry:{},Jill:{}}};
+const COLORS={barry:'#14b8a6',jill:'#fb7185',both:'#8b5cf6',none:'#e5e0d5',nogo:'#6b7280',nogoOne:'#c4b5a0'};
+let DATA={visited:{},wishlist:{Barry:{},Jill:{}},nogo:{Barry:[],Jill:[]}};
 let placeNames=[]; // {name,type}
 const map=L.map('map',{worldCopyJump:true}).setView([25,0],2);
 L.tileLayer('https://{s}.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}{r}.png',{attribution:'© OpenStreetMap © CARTO',maxZoom:10}).addTo(map);
 let layers={world:null,na:null};
-function who(name){const v=DATA.visited[name]||[];const b=v.includes('Barry'),j=v.includes('Jill');return b&&j?'both':b?'barry':j?'jill':'none';}
+function who(name){const v=DATA.visited[name]||[];const b=v.includes('Barry'),j=v.includes('Jill');if(b||j)return b&&j?'both':b?'barry':'jill';const ngB=((DATA.nogo||{}).Barry||[]).some(i=>(i.place||i)===name);const ngJ=((DATA.nogo||{}).Jill||[]).some(i=>(i.place||i)===name);return ngB&&ngJ?'nogo':(ngB||ngJ)?'nogoOne':'none';}
 function styleFor(name){return{fillColor:COLORS[who(name)],fillOpacity:.75,color:'#fff',weight:.6};}
 function addLayer(geo,type){
   return L.geoJSON(geo,{style:f=>styleFor(f.properties.name),
     onEachFeature:(f,l)=>{
       const n=f.properties.name;
       placeNames.push({name:n,type});
-      l.bindTooltip(n+(who(n)!=='none'?' — '+(DATA.visited[n]||[]).join(' & '):''));
+      const w=who(n);l.bindTooltip(n+(w==='nogo'?' — no-go for both':w==='nogoOne'?' — no-go for '+(((DATA.nogo||{}).Barry||[]).some(i=>(i.place||i)===n)?'Barry':'Jill'):w!=='none'?' — '+(DATA.visited[n]||[]).join(' & '):''));
       l.on('click',()=>openDialog(n,type));
     }});
 }
@@ -123,6 +128,7 @@ async function load(){
   layers.na=na;
   renderCounts(countries,ca,us);
   renderWishlists();
+  renderNogos();
 }
 function renderCounts(countries,ca,us){
   const count=(feats,person)=>feats.filter(f=>(DATA.visited[f.properties.name]||[]).includes(person)).length;
@@ -140,6 +146,12 @@ function renderWishlists(){
       const items=(DATA.wishlist[p]&&DATA.wishlist[p][d])||[];
       return `<h4>${d}</h4>`+(items.length?`<ol>${items.map(i=>`<li><b>${i.place}</b>${i.when?` — ${i.when}`:''}${i.why?`<br><span class="hint">${i.why}</span>`:''}</li>`).join('')}</ol>`:'<p class="empty">Nothing yet — tap a place on the map to add one.</p>');
     }).join('')}</div>`).join('');
+}
+function renderNogos(){
+  document.getElementById('nogos').innerHTML=['Barry','Jill'].map(p=>{
+    const items=((DATA.nogo||{})[p])||[];
+    return `<div class="wish"><h3>${p}'s no-go list</h3>`+(items.length?`<ul>${items.map(i=>`<li><b>${i.place||i}</b>${i.why?` — <span class="hint">${i.why}</span>`:''}</li>`).join('')}</ul>`:'<p class="empty">Nothing yet — tap a place on the map to add one.</p>')+'</div>';
+  }).join('');
 }
 const btnW=document.getElementById('btnWorld'),btnNA=document.getElementById('btnNA');
 btnW.onclick=()=>{map.removeLayer(layers.na);layers.world.addTo(map);map.setView([25,0],2);btnW.classList.add('on');btnNA.classList.remove('on');};
@@ -172,7 +184,7 @@ document.getElementById('send').onclick=()=>{
     `Submitted by: ${submitter}`,
     `Place: ${current.name} (${current.type})`,
     `For: ${who}`,
-    `Update: ${kind==='visited'?'Mark visited':kind==='wishlist'?'Add to wish list':'Remove mark/entry'}`
+    `Update: ${kind==='visited'?'Mark visited':kind==='wishlist'?'Add to wish list':kind==='nogo'?'Add to no-go list':'Remove mark/entry'}`
   ];
   if(kind==='wishlist'){
     lines.push(`Decade: ${document.getElementById('fDecade').value}`);

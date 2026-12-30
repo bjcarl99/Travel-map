@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Barry &amp; Jill's Travel Map</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+body{font-family:system-ui,-apple-system,sans-serif;margin:0;background:#f6f3ec;color:#222}
+header{padding:16px 20px 4px}
+h1{margin:0;font-size:1.5rem}
+.sub{color:#555;margin:4px 0 10px}
+.legend{display:flex;gap:16px;flex-wrap:wrap;padding:0 20px 10px;font-size:.9rem}
+.dot{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;margin-right:5px;border:1px solid #999}
+#map{height:62vh;min-height:340px;margin:0 12px;border-radius:12px;border:1px solid #ccc}
+.bar{display:flex;gap:8px;flex-wrap:wrap;padding:12px 20px;align-items:center}
+button{font-size:1rem;padding:8px 14px;border-radius:999px;border:1px solid #888;background:#fff;cursor:pointer}
+button.on{background:#222;color:#fff}
+input[type=search]{font-size:1rem;padding:8px 12px;border-radius:999px;border:1px solid #888;min-width:200px}
+.counts{display:flex;gap:10px;flex-wrap:wrap;padding:0 20px 6px}
+.card{background:#fff;border:1px solid #ddd;border-radius:12px;padding:10px 14px;min-width:140px}
+.card b{font-size:1.2rem}
+section{padding:8px 20px 24px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
+.wish{background:#fff;border:1px solid #ddd;border-radius:12px;padding:12px 16px}
+.wish h3{margin:4px 0 8px}
+.wish h4{margin:12px 0 4px;color:#555}
+.wish ol{margin:4px 0;padding-left:22px}
+.empty{color:#999;font-style:italic}
+dialog{border:none;border-radius:16px;padding:20px;max-width:420px;width:92vw}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+dialog label{display:block;margin:12px 0 4px;font-weight:600}
+dialog select,dialog input,dialog textarea{width:100%;font-size:1rem;padding:9px;border-radius:8px;border:1px solid #999;box-sizing:border-box}
+dialog .row{display:flex;gap:8px;margin-top:16px}
+dialog .row button{flex:1}
+#send{background:#0b7285;color:#fff;border-color:#0b7285;font-weight:700}
+.hint{color:#666;font-size:.88rem}
+#results{padding:0 20px}
+#results button{margin:3px}
+</style>
+</head>
+<body>
+<header>
+<h1>🌍 Barry &amp; Jill's Travel Map</h1>
+<p class="sub">Tap any country, province, or state to mark it visited or add it to a wish list. Submissions go to Ace, who updates the map.</p>
+</header>
+<div class="legend">
+<span><span class="dot" style="background:#14b8a6"></span>Barry</span>
+<span><span class="dot" style="background:#fb7185"></span>Jill</span>
+<span><span class="dot" style="background:#8b5cf6"></span>Both</span>
+<span><span class="dot" style="background:#e5e0d5"></span>Not yet</span>
+</div>
+<div class="counts" id="counts"></div>
+<div class="bar">
+<button id="btnWorld" class="on">World</button>
+<button id="btnNA">Canada &amp; US</button>
+<input type="search" id="search" placeholder="Search a place…">
+</div>
+<div id="results"></div>
+<div id="map"></div>
+<section>
+<h2>Wish lists — top 10 by decade of life</h2>
+<div class="cols" id="wishlists"></div>
+</section>
+
+<dialog id="dlg">
+<h2 id="dlgTitle" style="margin:0"></h2>
+<label>Who is submitting this?</label>
+<select id="fSubmitter"><option value="">— pick one —</option><option>Barry</option><option>Jill</option></select>
+<label>Who is this for?</label>
+<select id="fWho"><option>Barry</option><option>Jill</option><option>Both of us</option></select>
+<label>What kind of update?</label>
+<select id="fKind">
+<option value="visited">We've been there — mark visited</option>
+<option value="wishlist">Wish list — we want to go</option>
+<option value="remove">Remove a mark / wish-list entry</option>
+</select>
+<div id="wishFields" style="display:none">
+<label>Which decade?</label>
+<select id="fDecade"><option>50s</option><option>60s</option><option>70s</option><option>80s</option></select>
+<label>Rank (1 = most wanted, optional)</label>
+<input id="fRank" type="number" min="1" max="10" placeholder="e.g. 3">
+</div>
+<label>When? <span class="hint">(year, season, or “someday”)</span></label>
+<input id="fWhen" placeholder="e.g. fall 2028">
+<label>Why? <span class="hint">(what draws you there)</span></label>
+<textarea id="fWhy" rows="3" placeholder="e.g. bike the coast, see the northern lights…"></textarea>
+<div class="row">
+<button id="cancel" type="button">Cancel</button>
+<button id="send" type="button">Send to Ace ✉️</button>
+</div>
+<p class="hint">This opens your email app with everything filled in — just tap send. Ace updates the map from there.</p>
+</dialog>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const COLORS={barry:'#14b8a6',jill:'#fb7185',both:'#8b5cf6',none:'#e5e0d5'};
+let DATA={visited:{},wishlist:{Barry:{},Jill:{}}};
+let placeNames=[]; // {name,type}
+const map=L.map('map',{worldCopyJump:true}).setView([25,0],2);
+L.tileLayer('https://{s}.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}{r}.png',{attribution:'© OpenStreetMap © CARTO',maxZoom:10}).addTo(map);
+let layers={world:null,na:null};
+function who(name){const v=DATA.visited[name]||[];const b=v.includes('Barry'),j=v.includes('Jill');return b&&j?'both':b?'barry':j?'jill':'none';}
+function styleFor(name){return{fillColor:COLORS[who(name)],fillOpacity:.75,color:'#fff',weight:.6};}
+function addLayer(geo,type){
+  return L.geoJSON(geo,{style:f=>styleFor(f.properties.name),
+    onEachFeature:(f,l)=>{
+      const n=f.properties.name;
+      placeNames.push({name:n,type});
+      l.bindTooltip(n+(who(n)!=='none'?' — '+(DATA.visited[n]||[]).join(' & '):''));
+      l.on('click',()=>openDialog(n,type));
+    }});
+}
+async function load(){
+  DATA=await (await fetch('data.json?v='+Date.now())).json();
+  const [countries,us,ca]=await Promise.all([
+    fetch('https://raw.githubusercontent.com/datasets/geo-countries/main/data/countries.geojson').then(r=>r.json()),
+    fetch('https://raw.githubusercontent.com/PublicaMundi/MappingAPI/master/data/geojson/us-states.json').then(r=>r.json()),
+    fetch('https://raw.githubusercontent.com/codeforamerica/click_that_hood/master/public/data/canada.geojson').then(r=>r.json())
+  ]);
+  layers.world=addLayer(countries,'Country').addTo(map);
+  const na=L.layerGroup([addLayer(ca,'Province/Territory'),addLayer(us,'State')]);
+  layers.na=na;
+  renderCounts(countries,ca,us);
+  renderWishlists();
+}
+function renderCounts(countries,ca,us){
+  const count=(feats,person)=>feats.filter(f=>(DATA.visited[f.properties.name]||[]).includes(person)).length;
+  const card=(label,b,j,total)=>`<div class="card">${label}<br><b>${b+j>0?new Set([...Object.keys(DATA.visited)]).size:0}</b></div>`;
+  const uniq=(feats)=>feats.filter(f=>(DATA.visited[f.properties.name]||[]).length).length;
+  document.getElementById('counts').innerHTML=
+    `<div class="card">Countries<br><b>${uniq(countries.features)}</b> visited<br>Barry ${count(countries.features,'Barry')} · Jill ${count(countries.features,'Jill')}</div>`+
+    `<div class="card">Provinces &amp; territories<br><b>${uniq(ca.features)} / 13</b><br>Barry ${count(ca.features,'Barry')} · Jill ${count(ca.features,'Jill')}</div>`+
+    `<div class="card">US states<br><b>${uniq(us.features)} / 51</b><br>Barry ${count(us.features,'Barry')} · Jill ${count(us.features,'Jill')}</div>`;
+}
+function renderWishlists(){
+  const decades=['50s','60s','70s','80s'];
+  document.getElementById('wishlists').innerHTML=['Barry','Jill'].map(p=>`
+    <div class="wish"><h3>${p}'s wish list</h3>${decades.map(d=>{
+      const items=(DATA.wishlist[p]&&DATA.wishlist[p][d])||[];
+      return `<h4>${d}</h4>`+(items.length?`<ol>${items.map(i=>`<li><b>${i.place}</b>${i.when?` — ${i.when}`:''}${i.why?`<br><span class="hint">${i.why}</span>`:''}</li>`).join('')}</ol>`:'<p class="empty">Nothing yet — tap a place on the map to add one.</p>');
+    }).join('')}</div>`).join('');
+}
+const btnW=document.getElementById('btnWorld'),btnNA=document.getElementById('btnNA');
+btnW.onclick=()=>{map.removeLayer(layers.na);layers.world.addTo(map);map.setView([25,0],2);btnW.classList.add('on');btnNA.classList.remove('on');};
+btnNA.onclick=()=>{map.removeLayer(layers.world);layers.na.addTo(map);map.setView([52,-100],3);btnNA.classList.add('on');btnW.classList.remove('on');};
+document.getElementById('search').addEventListener('input',e=>{
+  const q=e.target.value.trim().toLowerCase();const box=document.getElementById('results');
+  if(q.length<2){box.innerHTML='';return;}
+  const seen=new Set();
+  box.innerHTML=placeNames.filter(p=>p.name.toLowerCase().includes(q)&&!seen.has(p.name)&&seen.add(p.name))
+    .slice(0,12).map(p=>`<button data-n="${p.name}" data-t="${p.type}">${p.name} <span class="hint">(${p.type})</span></button>`).join('');
+  box.querySelectorAll('button').forEach(b=>b.onclick=()=>openDialog(b.dataset.n,b.dataset.t));
+});
+let current={name:'',type:''};
+const dlg=document.getElementById('dlg');
+function openDialog(name,type){
+  current={name,type};
+  document.getElementById('dlgTitle').textContent=name;
+  dlg.showModal();
+}
+document.getElementById('fKind').onchange=e=>{
+  document.getElementById('wishFields').style.display=e.target.value==='wishlist'?'block':'none';
+};
+document.getElementById('cancel').onclick=()=>dlg.close();
+document.getElementById('send').onclick=()=>{
+  const submitter=document.getElementById('fSubmitter').value;
+  if(!submitter){alert('Please pick who is submitting — Barry or Jill.');return;}
+  const who=document.getElementById('fWho').value;
+  const kind=document.getElementById('fKind').value;
+  const lines=[
+    `Submitted by: ${submitter}`,
+    `Place: ${current.name} (${current.type})`,
+    `For: ${who}`,
+    `Update: ${kind==='visited'?'Mark visited':kind==='wishlist'?'Add to wish list':'Remove mark/entry'}`
+  ];
+  if(kind==='wishlist'){
+    lines.push(`Decade: ${document.getElementById('fDecade').value}`);
+    const rank=document.getElementById('fRank').value;
+    if(rank)lines.push(`Rank: ${rank}`);
+  }
+  const when=document.getElementById('fWhen').value.trim();
+  const why=document.getElementById('fWhy').value.trim();
+  if(when)lines.push(`When: ${when}`);
+  if(why)lines.push(`Why: ${why}`);
+  lines.push('','— sent from the travel map site');
+  const subject=`Travel map update: ${current.name} (submitted by ${submitter}, for ${who})`;
+  location.href=`mailto:barryc@muse.ai?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(lines.join('\n'))}`;
+  dlg.close();
+};
+load();
+</script>
+</body>
+</html>

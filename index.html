@@ -103,7 +103,7 @@ const COLORS={barry:'#14b8a6',jill:'#fb7185',both:'#8b5cf6',none:'#e5e0d5',nogo:
 let DATA={visited:{},wishlist:{Barry:{},Jill:{}},nogo:{Barry:[],Jill:[]}};
 let placeNames=[]; // {name,type}
 const map=L.map('map',{worldCopyJump:true}).setView([25,0],2);
-L.tileLayer('https://{s}.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}{r}.png',{attribution:'© OpenStreetMap © CARTO',maxZoom:10}).addTo(map);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap contributors',maxZoom:10}).addTo(map);
 let layers={world:null,na:null};
 function who(name){const v=DATA.visited[name]||[];const b=v.includes('Barry'),j=v.includes('Jill');if(b||j)return b&&j?'both':b?'barry':'jill';const ngB=((DATA.nogo||{}).Barry||[]).some(i=>(i.place||i)===name);const ngJ=((DATA.nogo||{}).Jill||[]).some(i=>(i.place||i)===name);return ngB&&ngJ?'nogo':(ngB||ngJ)?'nogoOne':'none';}
 function styleFor(name){return{fillColor:COLORS[who(name)],fillOpacity:.75,color:'#fff',weight:.6};}
